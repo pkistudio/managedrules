@@ -4,6 +4,10 @@ All notable changes to this repository are tracked here. This repository uses Gi
 
 ## Unreleased
 
+### Publishing
+
+- Added an opt-in, revision-pinned workflow for testing distribution bundles, deploying GitHub Pages and publishing verified GitHub Releases. Added a product-owned caller template and recovery instructions.
+
 ### Rules
 
 - Standardized GitHub Release title/name guidance so releases use the version only.

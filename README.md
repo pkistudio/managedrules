@@ -4,6 +4,10 @@ Source-of-truth repository for shared PkiStudio prompts, Copilot instructions, r
 
 Product repositories pull from this repository. `managedrules` does not push or distribute files to product repositories by itself.
 
+## Publishing a browser app
+
+[PKI Studio Pages and Releases](docs/pages-release.md) is an opt-in reusable GitHub Actions workflow. A product keeps its build and tests and passes the verified files to this workflow. The workflow deploys the site and checks the public HTML. A version increase on the default branch also publishes the downloads. Existing product workflows and rule synchronization are unaffected.
+
 ## Layout
 
 - `rules/prompts/`: shared prompt files copied to product repositories under `.github/prompts/`.
