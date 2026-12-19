@@ -48,6 +48,12 @@ jobs:
   preview:
     if: github.event_name == 'pull_request'
     needs: test
+    # GitHub checks the maximum of all called jobs even when they are skipped.
+    # The only job allowed to run on a PR is package (contents: read).
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
     uses: ./.github/workflows/pages-release.yml
     with:
       product: Family-Example
