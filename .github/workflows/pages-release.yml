@@ -1,0 +1,212 @@
+name: Publish PKI Studio Pages and release
+
+on:
+  workflow_call:
+    inputs:
+      artifact-id:
+        description: ID of the tested distribution tree uploaded in the calling run
+        type: string
+        required: true
+      index-sha256:
+        description: SHA-256 of the tested site/index.html
+        type: string
+        required: true
+      product:
+        description: Filename stem for downloads, such as ASN1-Radar
+        type: string
+        required: true
+      version:
+        description: Stable X.Y.Z version built into the application
+        type: string
+        required: true
+      previous-version:
+        description: Version at the pre-push SHA. Omit to deploy Pages only on push.
+        type: string
+        default: ''
+      requested-version:
+        description: For manual recovery, the exact version to publish. Empty deploys Pages only.
+        type: string
+        default: ''
+      tag-prefix:
+        description: Use v or an empty string
+        type: string
+        default: v
+      standalone:
+        description: Export index.html as a standalone download and rename it in the offline ZIP
+        type: boolean
+        default: false
+    outputs:
+      page-url:
+        value: ${{ jobs.deploy.outputs.url }}
+      release-url:
+        value: ${{ jobs.release.outputs.url }}
+
+permissions: {}
+
+concurrency:
+  group: pki-studio-pages-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Verify and package downloads
+    if: >-
+      github.event_name == 'pull_request' ||
+      ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+       !github.event.deleted)
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.build.outputs.tag }}
+      seal: ${{ steps.build.outputs.seal }}
+      downloads: ${{ steps.downloads.outputs.artifact-id }}
+      pages: ${{ steps.names.outputs.pages }}
+      tools-sha: ${{ steps.names.outputs.sha }}
+    steps:
+      - name: Validate input and pin the tools to the called workflow revision
+        id: names
+        env:
+          SOURCE_ID: ${{ inputs.artifact-id }}
+          JOB_METADATA: ${{ toJSON(job) }}
+        run: |
+          [[ "$SOURCE_ID" =~ ^[1-9][0-9]*$ ]]
+          # github.workflow_sha belongs to the caller. Only the job context identifies this workflow.
+          test "$(jq -er .workflow_repository <<< "$JOB_METADATA")" = pkistudio/managedrules
+          sha="$(jq -er .workflow_sha <<< "$JOB_METADATA")"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "pages=github-pages-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Check out the reusable workflow's own implementation
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: pkistudio/managedrules
+          ref: ${{ steps.names.outputs.sha }}
+          path: tools
+          persist-credentials: false
+          sparse-checkout: scripts/pki_release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          path: source
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check version, reproduce downloads and verify every archive
+        id: build
+        working-directory: tools
+        env:
+          INDEX_SHA256: ${{ inputs.index-sha256 }}
+          PRODUCT: ${{ inputs.product }}
+          VERSION: ${{ inputs.version }}
+          PREVIOUS_VERSION: ${{ inputs.previous-version }}
+          REQUESTED_VERSION: ${{ inputs.requested-version }}
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
+          STANDALONE: ${{ inputs.standalone }}
+        run: python3 -m scripts.pki_release.bundle ../source ../downloads
+      - name: Preserve the verified distribution for preview or publication
+        id: downloads
+        if: github.event_name == 'pull_request' || steps.build.outputs.tag != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pki-downloads-${{ github.run_attempt }}
+          path: downloads/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stage only the tested website
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          name: ${{ steps.names.outputs.pages }}
+          path: source/site
+          retention-days: 7
+
+  deploy:
+    name: Deploy and verify Pages
+    needs: package
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Reject stale deployments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)"
+          test "$tip" = "$GITHUB_SHA" || { echo 'Default branch moved. Deploy its latest commit.' >&2; exit 1; }
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        id: deployment
+        with:
+          artifact_name: ${{ needs.package.outputs.pages }}
+      - name: Check the public page against the tested index.html
+        env:
+          SITE: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED: ${{ inputs.index-sha256 }}
+          TAG: ${{ needs.package.outputs.tag }}
+        run: |
+          [[ "$SITE" == https://* && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          for attempt in {1..20}; do
+            if curl --fail --silent --show-error --location --proto '=https' --max-time 20 \
+              "${SITE%/}/?deployment=$GITHUB_SHA&attempt=$attempt" -o published.html && \
+              echo "$EXPECTED  published.html" | sha256sum --check -; then
+              echo "Verified $SITE ($EXPECTED)" >> "$GITHUB_STEP_SUMMARY"
+              if [[ -z "$TAG" ]]; then echo 'Pages only. No release requested.' >> "$GITHUB_STEP_SUMMARY"; fi
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+
+  release:
+    name: Publish and verify GitHub Release
+    needs: [package, deploy]
+    if: >-
+      needs.package.outputs.tag != '' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      url: ${{ steps.publish.outputs.url }}
+    steps:
+      - name: Check out only the pinned publishing code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: pkistudio/managedrules
+          ref: ${{ needs.package.outputs.tools-sha }}
+          path: tools
+          persist-credentials: false
+          sparse-checkout: scripts/pki_release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.package.outputs.downloads }}
+          path: downloads
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Stage, publish and download all assets
+        id: publish
+        working-directory: tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BUNDLE_SEAL: ${{ needs.package.outputs.seal }}
+          PAGE_URL: ${{ needs.deploy.outputs.url }}
+          TAG: ${{ needs.package.outputs.tag }}
+        run: python3 -m scripts.pki_release.publish ../downloads
