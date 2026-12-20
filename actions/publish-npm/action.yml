@@ -1,0 +1,63 @@
+name: Publish the verified npm tarball
+description: Verify the exact GitHub Release, publish with OIDC and compare the registry integrity.
+inputs:
+  artifact-id:
+    description: Immutable artifact from stage-npm in this run
+    required: true
+  integrity:
+    description: SHA-512 integrity reported by the build
+    required: true
+  commit:
+    description: Exact commit used for the build
+    required: true
+  version:
+    description: Bare stable GitHub Release tag
+    required: true
+  previous:
+    description: Previous version at the push base
+    required: false
+    default: ''
+  release-url:
+    description: URL returned by GitHub Release verification or by confirmed recovery
+    required: true
+  confirmation:
+    description: Manual recovery requires NPM_RELEASE
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Require the product main branch and an immutable artifact ID
+      shell: bash
+      env:
+        SOURCE_ID: ${{ inputs.artifact-id }}
+      run: |
+        [[ "$GITHUB_REF" == refs/heads/main ]]
+        [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+        [[ "$SOURCE_ID" =~ ^[1-9][0-9]*$ ]]
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - name: Select the tested OIDC-capable CLI
+      shell: bash
+      run: npm install --global npm@11.19.0 --ignore-scripts --no-audit --no-fund
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        artifact-ids: ${{ inputs.artifact-id }}
+        path: ${{ runner.temp }}/npm-release
+        merge-multiple: true
+        digest-mismatch: error
+    - name: Check the release, publish the tarball and verify the public registry
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        PREVIOUS: ${{ inputs.previous }}
+        COMMIT: ${{ inputs.commit }}
+        INTEGRITY: ${{ inputs.integrity }}
+        RELEASE_URL: ${{ inputs.release-url }}
+        CONFIRMATION: ${{ inputs.confirmation }}
+      run: |
+        cd "$GITHUB_ACTION_PATH/../.."
+        python3 -m scripts.pki_release.npm_publish "$RUNNER_TEMP/npm-release/package.tgz"
