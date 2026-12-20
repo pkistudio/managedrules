@@ -141,6 +141,21 @@ jobs:
     outputs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Check out only the pinned verification code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: pkistudio/managedrules
+          ref: ${{ needs.package.outputs.tools-sha }}
+          path: tools
+          persist-credentials: false
+          sparse-checkout: scripts/pki_release
+      - name: Retrieve the same immutable site input used for packaging
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ inputs.artifact-id }}
+          path: source
+          merge-multiple: true
+          digest-mismatch: error
       - name: Reject stale deployments
         env:
           GH_TOKEN: ${{ github.token }}
@@ -153,24 +168,13 @@ jobs:
         id: deployment
         with:
           artifact_name: ${{ needs.package.outputs.pages }}
-      - name: Check the public page against the tested index.html
+      - name: Verify the public URL and every deployed file
+        working-directory: tools
         env:
           SITE: ${{ steps.deployment.outputs.page_url }}
           EXPECTED: ${{ inputs.index-sha256 }}
           TAG: ${{ needs.package.outputs.tag }}
-        run: |
-          [[ "$SITE" == https://* && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
-          for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location --proto '=https' --max-time 20 \
-              "${SITE%/}/?deployment=$GITHUB_SHA&attempt=$attempt" -o published.html && \
-              echo "$EXPECTED  published.html" | sha256sum --check -; then
-              echo "Verified $SITE ($EXPECTED)" >> "$GITHUB_STEP_SUMMARY"
-              if [[ -z "$TAG" ]]; then echo 'Pages only. No release requested.' >> "$GITHUB_STEP_SUMMARY"; fi
-              exit 0
-            fi
-            sleep 5
-          done
-          exit 1
+        run: python3 -m scripts.pki_release.verify_site ../source/site
 
   release:
     name: Publish and verify GitHub Release

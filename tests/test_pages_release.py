@@ -94,6 +94,19 @@ class BundleTests(BundleFixture):
             self.assertEqual(archive.read('Radar/static/code.js'), b'const n = 1')
             self.assertEqual(archive.read('Radar/index.html'), self.index)
 
+    def test_multifile_publication_preserves_bare_tags_and_titles(self):
+        self.write('site/assets/app.js', b'void 0')
+        fingerprint = self.pack(False)
+        server = FakeGitHub()
+        server.objects.append(dict(tag_name='0.1.4', draft=False, prerelease=False))
+        tag = plan('push', '0.1.5', '0.1.4', prefix='')
+        publish(server, self.out, fingerprint, 'main', SHA, SITE, tag)
+        release = server.objects[-1]
+        self.assertEqual((release['name'], release['tag_name']), ('0.1.5', '0.1.5'))
+        self.assertIn('/0.1.5/Radar-offline.zip', release['body'])
+        self.assertNotIn('Radar.html', server.uploaded)
+        self.assertEqual(set(server.reads), set(server.uploaded))
+
     def test_unsafe_input_paths_and_collisions(self):
         for name in ['assets/wrong/name', 'assets/Radar.html', 'assets/sha256sums.txt',
                      'offline/samples/HELLO.bin', 'other', 'site/.env']:

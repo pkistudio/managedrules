@@ -12,6 +12,23 @@ Use this workflow for public GitHub.com repositories that serve a static site on
 
 No PAT, extra secrets, write-enabled fork builds or repository-wide default write permissions are required. The caller grants an upper bound for the reusable workflow. The packaging job has read access. Only deployment receives Pages and OIDC write access. Only the release job receives `contents: write`. It runs the pinned publishing code without executing product code. Check organizational action allowlists and tag rules if the relevant job is denied. No npm, Wiki or WordPress publishing is performed. Events created with `GITHUB_TOKEN` do not generally start additional workflows.
 
+## Multi-file Node sites
+
+Check out the full history (`fetch-depth: 0`) without persisted credentials. After the product checks and static build, call [stage-pages](../actions/stage-pages/action.yml) in the read-only job. Pin it to the same reviewed commit as the shared workflow.
+
+```yaml
+- name: Stage the tested site
+  id: stage
+  uses: pkistudio/managedrules/actions/stage-pages@FULL_COMMIT_SHA
+  with:
+    site: dist
+    base-sha: ${{ github.event.before || github.event.pull_request.base.sha || '' }}
+```
+
+Expose the step outputs `version`, `previous`, `sha` and `artifact-id` as job outputs. Pass them to `version`, `previous-version`, `index-sha256` and `artifact-id` in the workflow call. Leave `standalone` false. Use `tag-prefix: ''` for a bare version.
+
+The action reads the committed package version and checks both root version fields in the lockfile. It reads the previous version from Git. The public subdirectory must be self-contained and must include `index.html`. The offline ZIP keeps its layout, adds loopback server instructions and includes the project's root `LICENSE` when present. The extra files stay out of Pages.
+
 ## Product input
 
 Pass the immutable artifact ID from `actions/upload-artifact` in the same run, plus the SHA-256 of the **tested** `site/index.html`. Upload the contents of a clean staging directory with the following layout. Only `site/index.html` is required.
@@ -32,7 +49,7 @@ Use explicit public files. Do not include signing keys or private inputs. Hidden
 | Trigger | Result |
 | --- | --- |
 | PR | Build and inspect the ZIPs. No Pages deployment or release. |
-| Push to the default branch, same version or no prior version | Deploy Pages and compare the live index with the tested HTML. |
+| Push to the default branch, same version or no prior version | Deploy Pages and compare the live root URL and every public file with the tested build. |
 | Push to the default branch, higher stable version | Deploy and check Pages, create a draft for that exact commit, verify uploads, publish a version-only release and check every public download. |
 | Manual run on the default branch | Leave the version blank for Pages only. Enter the exact current X.Y.Z without a prefix to retry a release. |
 | Any other branch or event | No publication. |
@@ -41,7 +58,7 @@ Supply the version from the built revision and the previous version from the pus
 
 ## Recovery
 
-- Fix a failing test or package check before merging. A failed Pages deployment or a public HTML mismatch prevents release creation.
+- Fix a failing test or package check before merging. A failed deployment or a mismatch in any public file blocks release creation. The verifier retries stale or unavailable files to allow for cache propagation.
 - If an upload fails, re-run failed jobs while the source is current. A matching bot-owned draft resumes only missing assets. A published release is verified again without edits. A different commit, an existing foreign tag or draft, or altered assets stop the job.
 - If the branch moved, use the latest run. If the version bump was superseded by a same-version push, explicitly dispatch the current release version after checking the new build. Resolve conflicting drafts manually. Never move a published tag.
 - If public download verification fails after publication, the release remains visible. Retry verification. For incorrect published content, prepare a new version.
