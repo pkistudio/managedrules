@@ -4,6 +4,10 @@ All notable changes to this repository are tracked here. This repository uses Gi
 
 ## Unreleased
 
+### Sync
+
+- Disabled rule sync for the five legacy browser repositories. Their manifests and release profiles remain available for reference. The sync command skips disabled manifests before accessing the target checkout.
+
 ### Publishing
 
 - Added opt-in npm packaging and OIDC publishing actions. They verify release identity, the tested tarball and the public registry, and support confirmed npm-only recovery.

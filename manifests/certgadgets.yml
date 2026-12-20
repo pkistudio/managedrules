@@ -1,4 +1,5 @@
 repository: pkistudio/certgadgets
+syncEnabled: false
 defaultBranch: main
 branchPrefix: sync/managed-rules
 commitMessage: "chore: sync managed rules"
