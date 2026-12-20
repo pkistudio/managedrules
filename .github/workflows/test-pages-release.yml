@@ -4,14 +4,16 @@ on:
   pull_request:
     paths:
       - .github/workflows/*pages-release.yml
+      - actions/stage-pages/**
       - scripts/pki_release/**
-      - tests/test_pages_release.py
+      - tests/**
   push:
     branches: [main]
     paths:
       - .github/workflows/*pages-release.yml
+      - actions/stage-pages/**
       - scripts/pki_release/**
-      - tests/test_pages_release.py
+      - tests/**
 
 permissions:
   contents: read
@@ -21,7 +23,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      id: ${{ steps.input.outputs.artifact-id }}
+      id: ${{ steps.site.outputs.artifact-id }}
+      version: ${{ steps.site.outputs.version }}
       sha: ${{ steps.site.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -29,21 +32,17 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s tests -v
       - name: Build a small multi-file example
-        if: github.event_name == 'pull_request'
-        id: site
         run: |
-          mkdir -p example/{site,samples}
-          echo '<!doctype html><link rel="stylesheet" href="style.css"><title>Test</title>' > example/site/index.html
-          echo 'body { color: navy; }' > example/site/style.css
-          echo '3003020101' > example/samples/hex.txt
-          echo "sha=$(sha256sum example/site/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: github.event_name == 'pull_request'
-        id: input
+          mkdir -p example/assets
+          echo '{"version":"1.2.0"}' > package.json
+          echo '{"version":"1.2.0","packages":{"":{"version":"1.2.0"}}}' > package-lock.json
+          echo '<!doctype html><link rel="stylesheet" href="assets/style.css"><title>Test</title>' > example/index.html
+          echo 'body { color: navy; }' > example/assets/style.css
+      - name: Stage a tested Node site
+        id: site
+        uses: ./actions/stage-pages
         with:
-          name: example-${{ github.run_attempt }}
-          path: example/
-          retention-days: 1
+          site: example
 
   preview:
     if: github.event_name == 'pull_request'
@@ -58,7 +57,7 @@ jobs:
     with:
       product: Family-Example
       tag-prefix: ''
-      version: 1.2.0
+      version: ${{ needs.test.outputs.version }}
       previous-version: 1.1.0
       artifact-id: ${{ needs.test.outputs.id }}
       index-sha256: ${{ needs.test.outputs.sha }}

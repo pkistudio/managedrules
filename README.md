@@ -6,7 +6,7 @@ Product repositories pull from this repository. `managedrules` does not push or 
 
 ## Publishing a browser app
 
-[PKI Studio Pages and Releases](docs/pages-release.md) is an opt-in reusable GitHub Actions workflow. A product keeps its build and tests and passes the verified files to this workflow. The workflow deploys the site and checks the public HTML. A version increase on the default branch also publishes the downloads. Existing product workflows and rule synchronization are unaffected.
+[PKI Studio Pages and Releases](docs/pages-release.md) is an opt-in reusable GitHub Actions workflow. Each product builds and tests its own site. The optional [stage-pages action](actions/stage-pages/action.yml) prepares multi-file Node projects. The workflow deploys the site and verifies every public file. A version increase on the default branch also publishes the downloads. Existing product pins and rule synchronization are unaffected.
 
 ## Layout
 

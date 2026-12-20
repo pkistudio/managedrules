@@ -6,6 +6,7 @@ All notable changes to this repository are tracked here. This repository uses Gi
 
 ### Publishing
 
+- Added the optional `stage-pages` action for multi-file Node projects and verified the public URL and each deployed file against the original build before publication.
 - Added an opt-in, revision-pinned workflow for testing distribution bundles, deploying GitHub Pages and publishing verified GitHub Releases. Added a product-owned caller template and recovery instructions.
 
 ### Rules

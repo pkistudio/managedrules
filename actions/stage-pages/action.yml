@@ -1,0 +1,43 @@
+name: Stage a tested PKI Studio site
+description: Bind a multi-file site to its package version, base revision and immutable workflow artifact.
+inputs:
+  site:
+    description: Relative folder containing the complete tested website
+    required: true
+  base-sha:
+    description: Push before SHA or PR base SHA. Empty for manual runs.
+    required: false
+    default: ''
+outputs:
+  version:
+    description: Committed package version
+    value: ${{ steps.stage.outputs.version }}
+  previous:
+    description: Previous package version, if available
+    value: ${{ steps.stage.outputs.previous }}
+  sha:
+    description: SHA-256 of the tested index.html
+    value: ${{ steps.stage.outputs.sha }}
+  artifact-id:
+    description: Immutable artifact for pages-release.yml
+    value: ${{ steps.upload.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - name: Validate versions and isolate the site
+      id: stage
+      shell: bash
+      env:
+        WEBSITE: ${{ inputs.site }}
+        BASE_SHA: ${{ inputs.base-sha }}
+      run: |
+        cd "$GITHUB_ACTION_PATH/../.."
+        python3 -m scripts.pki_release.stage
+    - name: Preserve verified inputs
+      id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: pages-input-${{ github.run_attempt }}
+        path: ${{ steps.stage.outputs.directory }}/
+        retention-days: 7
+        if-no-files-found: error
