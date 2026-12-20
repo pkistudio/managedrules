@@ -1,0 +1,36 @@
+name: Stage a tested npm package
+description: Pack a tested public project and retain its tarball, exact commit and SHA-512 integrity.
+inputs:
+  version:
+    description: Version already verified by the site build or the manual recovery check
+    required: true
+outputs:
+  artifact-id:
+    description: Immutable npm tarball artifact in this run
+    value: ${{ steps.upload.outputs.artifact-id }}
+  integrity:
+    description: Expected npm dist.integrity
+    value: ${{ steps.pack.outputs.integrity }}
+  commit:
+    description: Git commit which produced the package
+    value: ${{ steps.pack.outputs.commit }}
+runs:
+  using: composite
+  steps:
+    - name: Pack the verified files without running lifecycle scripts
+      id: pack
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        cd "$GITHUB_ACTION_PATH/../.."
+        python3 -m scripts.pki_release.npm_package
+    - name: Keep the tested tarball
+      id: upload
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: npm-package-${{ github.run_attempt }}
+        path: ${{ steps.pack.outputs.path }}
+        compression-level: 0
+        if-no-files-found: error
+        retention-days: 7

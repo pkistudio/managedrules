@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/*pages-release.yml
       - actions/stage-pages/**
+      - actions/*-npm/**
       - scripts/pki_release/**
       - tests/**
   push:
@@ -12,6 +13,7 @@ on:
     paths:
       - .github/workflows/*pages-release.yml
       - actions/stage-pages/**
+      - actions/*-npm/**
       - scripts/pki_release/**
       - tests/**
 
@@ -24,6 +26,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       id: ${{ steps.site.outputs.artifact-id }}
+      npm-id: ${{ steps.npm.outputs.artifact-id }}
+      integrity: ${{ steps.npm.outputs.integrity }}
       version: ${{ steps.site.outputs.version }}
       sha: ${{ steps.site.outputs.sha }}
     steps:
@@ -34,8 +38,15 @@ jobs:
       - name: Build a small multi-file example
         run: |
           mkdir -p example/assets
-          echo '{"version":"1.2.0"}' > package.json
-          echo '{"version":"1.2.0","packages":{"":{"version":"1.2.0"}}}' > package-lock.json
+          node <<'NODE'
+          const fs = require('node:fs');
+          const repo = process.env.GITHUB_REPOSITORY;
+          const root = {name: '@' + repo, version: '1.2.0'};
+          fs.writeFileSync('package.json', JSON.stringify({
+            ...root, files: ['example'], repository: {url: 'https://github.com/' + repo}
+          }));
+          fs.writeFileSync('package-lock.json', JSON.stringify({...root, packages: {'': root}}));
+          NODE
           echo '<!doctype html><link rel="stylesheet" href="assets/style.css"><title>Test</title>' > example/index.html
           echo 'body { color: navy; }' > example/assets/style.css
       - name: Stage a tested Node site
@@ -43,6 +54,35 @@ jobs:
         uses: ./actions/stage-pages
         with:
           site: example
+      - name: Exercise npm packaging without publish credentials
+        id: npm
+        uses: ./actions/stage-npm
+        with:
+          version: ${{ steps.site.outputs.version }}
+
+  verify-npm:
+    runs-on: ubuntu-24.04
+    needs: test
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global npm@11.19.0 --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.test.outputs.npm-id }}
+          path: ${{ runner.temp }}/npm-release
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check a dry run against the original package integrity
+        env:
+          EXPECTED: ${{ needs.test.outputs.integrity }}
+        run: |
+          cd "$RUNNER_TEMP/npm-release"
+          npm publish "$PWD/package.tgz" --ignore-scripts --dry-run --offline --access public --json > result.json
+          jq -e --arg name "@$GITHUB_REPOSITORY" --arg hash "$EXPECTED" '.[$name].integrity == $hash and ($hash | startswith("sha512-"))' result.json
 
   preview:
     if: github.event_name == 'pull_request'

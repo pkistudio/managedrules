@@ -6,6 +6,8 @@ All notable changes to this repository are tracked here. This repository uses Gi
 
 ### Publishing
 
+- Added opt-in npm packaging and OIDC publishing actions. They verify release identity, the tested tarball and the public registry, and support confirmed npm-only recovery.
+
 - Added the optional `stage-pages` action for multi-file Node projects and verified the public URL and each deployed file against the original build before publication.
 - Added an opt-in, revision-pinned workflow for testing distribution bundles, deploying GitHub Pages and publishing verified GitHub Releases. Added a product-owned caller template and recovery instructions.
 
