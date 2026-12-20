@@ -14,6 +14,11 @@ if (args.help || !args.manifest || !args["target-dir"]) {
 const manifestPath = resolve(args.manifest);
 const managedRulesRoot = resolve(dirname(manifestPath), "..");
 const manifest = parseManifest(readFileSync(manifestPath, "utf8"), manifestPath);
+if (manifest.syncEnabled === false) {
+  console.log(`Rule sync disabled for ${manifest.repository}. Skipping.`);
+  process.exit(0);
+}
+
 const dryRun = Boolean(args["dry-run"]);
 const targetDir = resolve(args["target-dir"]);
 
@@ -156,6 +161,10 @@ function parseScalar(value) {
 }
 
 function validateManifest(manifest, filePath) {
+  if (manifest.syncEnabled !== undefined && typeof manifest.syncEnabled !== "boolean") {
+    throw new Error(`Manifest ${filePath} must use true or false for syncEnabled.`);
+  }
+
   const required = ["repository", "defaultBranch", "branchPrefix", "commitMessage"];
   for (const key of required) {
     if (!manifest[key]) {
@@ -318,7 +327,7 @@ function run(command, commandArgs, cwd, options = {}) {
 
 function printUsage() {
   console.log(`Usage:
-  node scripts/sync-managed-rules.mjs --manifest manifests/pvkgadgets.yml --target-dir ../pvkgadgets [--dry-run]
+  node scripts/sync-managed-rules.mjs --manifest manifests/PRODUCT.yml --target-dir ../PRODUCT [--dry-run]
 
 Options:
   --manifest    Path to a managed rules manifest.

@@ -1,8 +1,8 @@
 # managedrules
 
-Source-of-truth repository for shared PkiStudio prompts, Copilot instructions, release profiles, and synchronization rules.
+PKI Studio maintains shared GitHub Actions for browser releases and templates for product-specific rules here.
 
-Product repositories pull from this repository. `managedrules` does not push or distribute files to product repositories by itself.
+The six [Family Browser products](https://github.com/pkistudio/family-browser) call the release workflows and actions at pinned revisions. Rule synchronization is separate. [No product currently receives synchronized rules](#managed-repositories).
 
 ## Publishing a browser app
 
@@ -13,8 +13,8 @@ Product repositories pull from this repository. `managedrules` does not push or 
 - `rules/prompts/`: shared prompt files copied to product repositories under `.github/prompts/`.
 - `rules/instructions/`: shared instruction files copied to product repositories under `.github/instructions/`.
 - `rules/workflows/`: bootstrap workflow templates that product repositories can copy once and own.
-- `profiles/`: repository-specific release profiles copied to `.github/release-profile.md`.
-- `manifests/`: per-repository sync manifests that map source files to target paths.
+- `profiles/`: release profiles retained for reference.
+- `manifests/`: per-repository file mappings and sync settings.
 - `scripts/sync-managed-rules.mjs`: sync script that compares target files and opens a PR when differences exist.
 
 ## Product Wiki Source
@@ -33,17 +33,23 @@ When a product change requires a Wiki update, add the matching `wikisrc/` entry 
 
 ## Managed Repositories
 
-- `pkistudio/pkistudiojs`
-- `pkistudio/pvkgadgets`
-- `pkistudio/certgadgets`
-- `pkistudio/asn1instancebuilder`
-- `pkistudio/asn1defsifter`
+Rule sync ended on 2026-12-20 for the repositories below. Their product-side sync workflows are disabled. The manifests and profiles remain at their original paths for reference.
+
+| Former sync target | Successor |
+|---|---|
+| [pkistudiojs](https://github.com/pkistudio/pkistudiojs) | [DerEditor](https://github.com/pkistudio/dereditor) |
+| [certgadgets](https://github.com/pkistudio/certgadgets) | [X.509 Gadgets](https://github.com/pkistudio/x509gadgets) |
+| [pvkgadgets](https://github.com/pkistudio/pvkgadgets) | [Key Gadgets](https://github.com/pkistudio/keygadgets) |
+| [asn1instancebuilder](https://github.com/pkistudio/asn1instancebuilder) | [DER Builder](https://github.com/pkistudio/derbuilder) |
+| [asn1defsifter](https://github.com/pkistudio/asn1defsifter) | [ASN.1 Resolver](https://github.com/pkistudio/asn1resolver) |
+
+With `syncEnabled: false`, both normal and dry runs exit successfully before accessing the target checkout. They create no files, branches, commits or PRs. Manifests without this field keep their original behavior. Use an unquoted boolean when setting it. Older revisions may predate this check, so keep the five product-side sync workflows disabled.
 
 ## Versioning
 
 This repository uses Git tags for versioning. It is not published as an npm package.
 
-- Use `main` for normal product repository sync.
+- For repositories that opt into rule sync, the default source is `main`.
 - Create annotated tags such as `v0.1.0` at stable rule snapshots.
 - Record notable changes in `CHANGELOG.md` before tagging.
 - Product repositories may sync from `main`, a tag, or a specific commit by setting `managedrules_ref` in their workflow dispatch.
@@ -63,12 +69,12 @@ git push origin main v0.1.0
 
 ## Dry Run
 
-Use a dry run to compare a product repository checkout without changing files:
+For a future opt-in, replace `PRODUCT` with the enabled manifest's repository name. Compare the checkout without changing files:
 
 ```sh
 node scripts/sync-managed-rules.mjs \
-  --manifest manifests/pvkgadgets.yml \
-  --target-dir ../pvkgadgets \
+  --manifest manifests/PRODUCT.yml \
+  --target-dir ../PRODUCT \
   --dry-run
 ```
 
@@ -80,8 +86,8 @@ Run the script without `--dry-run` to create a branch, commit synchronized files
 
 ```sh
 node scripts/sync-managed-rules.mjs \
-  --manifest manifests/pvkgadgets.yml \
-  --target-dir ../pvkgadgets
+  --manifest manifests/PRODUCT.yml \
+  --target-dir ../PRODUCT
 ```
 
 Requirements:
@@ -92,7 +98,7 @@ Requirements:
 
 ## Product Repository Workflow
 
-Each product repository should keep its own `.github/workflows/sync-managed-rules.yml`. Use `rules/workflows/sync-managed-rules.yml` as the bootstrap template when adding the workflow to a product repository for the first time.
+Only repositories opting into rule sync need a `.github/workflows/sync-managed-rules.yml`. The template is in `rules/workflows/sync-managed-rules.yml`. Publishing via the shared actions does not require it.
 
 That workflow checks out both the product repository and `pkistudio/managedrules`, then runs the sync script with the product repository's manifest. It can be run manually, optionally against a specific `managedrules_ref`, and also runs weekly.
 
